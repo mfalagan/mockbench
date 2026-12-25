@@ -1,0 +1,21 @@
+#!/bin/sh
+set -eu
+
+usage() {
+	echo "usage: bench status"
+}
+
+case "${1-}" in
+status)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	build=$(cat /usr/lib/mockbench/build)
+	echo "build $build"
+	;;
+help | --help | -h)
+	usage
+	;;
+*)
+	usage >&2
+	exit 2
+	;;
+esac

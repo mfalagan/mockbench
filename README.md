@@ -2,26 +2,26 @@
 
 mockbench turns a Raspberry Pi Zero 2 W into a development bench for bare-metal work on a Raspberry Pi 5. It powers the board, boots it over the network, records everything it says, and debugs it, all over SSH.
 
-> **Status:** designed, not built yet. The design is in the [issues](https://github.com/mfalagan/mockbench/issues), one for each milestone up to `v1.0.0`. The examples below show where it is going.
+> **Status:** being built. The [guide](docs/guide/README.md) covers what exists so far. The design is in the [issues](https://github.com/mfalagan/mockbench/issues), one for each milestone up to `v1.0.0`. The examples below show where it is going.
 
 ## What it will look like
 
 Send a kernel and boot it:
 
 ```bash
-tar -c -C build . | ssh mockbench.local mock let k = push, boot k 30s
+tar -c -C build . | ssh mockbench mock let k = push, boot k 30s
 ```
 
 Wait for something to happen, but never forever:
 
 ```bash
-ssh mockbench.local mock wait uart has tests passed within 60s
+ssh mockbench mock wait uart has tests passed within 60s
 ```
 
 Keep something for later:
 
 ```bash
-ssh mockbench.local bench save good = push < good.tar
+ssh mockbench bench save good = push < good.tar
 ```
 
 `mock` does things, and `bench` makes things last. Nothing is installed on your computer.

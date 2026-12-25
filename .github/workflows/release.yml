@@ -1,0 +1,66 @@
+name: Release
+
+# Every push to a pull request is built and published as the next pre-release of
+# its milestone. Merging publishes the last one, unchanged, as the milestone's
+# version. No tag is ever pushed by hand.
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, closed]
+
+permissions:
+  contents: write
+
+env:
+  GH_REPO: ${{ github.repository }}
+  SHA: ${{ github.event.pull_request.head.sha }}
+  BODY: ${{ github.event.pull_request.body }}
+
+jobs:
+  build:
+    # Pull requests from forks never reach this workflow's permissions.
+    if: github.event.action != 'closed' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
+    concurrency:
+      group: build-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Choose the tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(tools/release.sh next)
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+      - name: Install the image generator
+        run: |
+          # The generator works in a user namespace, which must reach the checkout.
+          sudo chmod o+x /home/runner
+          sudo apt-get update
+          sudo image/build.sh --install-deps
+          sudo chown -R "$USER" work
+      - name: Build
+        run: image/build.sh
+      - name: Pack
+        run: tools/make-manifest.sh "$TAG"
+      - name: Publish the pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release.sh build "$TAG"
+
+  milestone:
+    if: github.event.pull_request.merged && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Publish the tested build as the milestone's version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: tools/release.sh milestone
