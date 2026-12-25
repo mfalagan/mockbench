@@ -27,12 +27,14 @@ Then go through Imager's steps:
 | OS | mockbench |
 | Storage | Your card. Check its size: everything on it will be erased. |
 | Hostname | `mockbench` |
-| Localisation | Your country, time zone and keyboard. The country also sets which Wi-Fi channels are allowed. |
+| Localisation | The capital city of your country. Imager fills in the time zone and keyboard, and sets the Wi-Fi rules for your country. |
 | User | A user name and a password. Use the user name you have on your computer, so that you do not have to type it with every command. The password is for `sudo`, not for logging in. |
 | Wi-Fi | The name and password of your 2.4 GHz network |
-| Remote access | Turn SSH on, choose public key, and give it your `.pub` file |
+| Remote access | Turn on **Enable SSH** and choose **Use public key authentication**. Then press **Browse** and choose your `.pub` file, or paste its contents and press **Add**. |
 
-Do not choose password authentication for SSH. mockbench refuses passwords, so you would be locked out.
+Do not skip any of these steps, and do not choose password authentication for SSH: mockbench refuses passwords, so you would be locked out. If that happens, flash the card again.
+
+On the last page, check that the storage is your card, and press **Write**.
 
 ## 3. Start the Zero
 
