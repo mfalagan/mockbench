@@ -9,19 +9,19 @@ mockbench turns a Raspberry Pi Zero 2 W into a development bench for bare-metal 
 Send a kernel and boot it:
 
 ```bash
-tar -c -C build . | ssh mockbench.local mock let k = push, boot k 30s
+tar -c -C build . | ssh mockbench mock let k = push, boot k 30s
 ```
 
 Wait for something to happen, but never forever:
 
 ```bash
-ssh mockbench.local mock wait uart has tests passed within 60s
+ssh mockbench mock wait uart has tests passed within 60s
 ```
 
 Keep something for later:
 
 ```bash
-ssh mockbench.local bench save good = push < good.tar
+ssh mockbench bench save good = push < good.tar
 ```
 
 `mock` does things, and `bench` makes things last. Nothing is installed on your computer.
