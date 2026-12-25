@@ -1,0 +1,22 @@
+name: Pull request
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Design changes are filled in
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$BODY" | tools/check-design-changes.sh
+      - name: Scripts
+        run: |
+          shellcheck image/*.sh tests/*.sh tools/*.sh package/usr/bin/bench
+          tests/check-design-changes.sh
