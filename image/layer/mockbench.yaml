@@ -40,6 +40,7 @@ mmdebstrap:
     - man-db
     - bash-completion
   customize-hooks:
+    - $BDEBSTRAP_HOOKS/enable-units "$1" rpi-resize
     # cloud-init's NoCloud source needs these files to exist
     - mkdir -p "$1/boot/firmware"
     - 'printf "dsmode: local\ninstance_id: mockbench-image\n" > "$1/boot/firmware/meta-data"'
