@@ -10,6 +10,10 @@ device:
   user1gid: 1000
   user1sudo: passwd
 
+# The Zero 2 W has no EEPROM to update.
+rpisec:
+  eepromupd: n
+
 locale:
   timezone: Etc/UTC
 
