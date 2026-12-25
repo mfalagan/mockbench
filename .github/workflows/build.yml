@@ -4,6 +4,8 @@ name: Build
 on:
   push:
     tags: ["v*"]
+    # Temporary, to measure whether GitHub's machines can build the image.
+    branches: ["claude/flashable-image"]
 
 permissions:
   contents: write
@@ -29,7 +31,15 @@ jobs:
         run: image/build.sh
       - name: Pack
         run: tools/make-manifest.sh "$FILES/mockbench.img.xz"
+      - uses: actions/upload-artifact@v4
+        if: github.ref_type == 'branch'
+        with:
+          name: dist
+          path: dist
+          compression-level: 0
+          retention-days: 3
       - name: Publish the pre-release
+        if: github.ref_type == 'tag'
         run: |
           cat > notes.md <<EOF
           Build \`$(cat dist/build)\`. Not tested on the board yet.
