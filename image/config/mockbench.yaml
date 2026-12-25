@@ -1,0 +1,25 @@
+# Raspberry Pi OS Lite for the Zero 2 W, plus mockbench.
+
+device:
+  layer: rpizero2w
+  hostname: mockbench
+  # Renamed on first boot to the user chosen in Imager, as in Raspberry Pi OS.
+  # Locked until then.
+  user1: pi
+  user1uid: 1000
+  user1gid: 1000
+  user1sudo: passwd
+
+locale:
+  timezone: Etc/UTC
+
+image:
+  layer: image-rpios
+  name: mockbench
+  boot_part_size: 512M
+  root_part_size: 130%
+  # What Raspberry Pi OS's own first-boot resize expects.
+  devid_scheme: partuuid
+
+layer:
+  base: mockbench

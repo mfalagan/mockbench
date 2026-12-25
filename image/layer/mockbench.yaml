@@ -1,0 +1,50 @@
+# METABEGIN
+# X-Env-Layer-Name: mockbench
+# X-Env-Layer-Desc: The parts of Raspberry Pi OS Lite that mockbench uses, and
+#  mockbench itself
+# X-Env-Layer-Version: 1.0.0
+# X-Env-Layer-Requires: debian-trixie-arm64,
+#  rpi-debian-trixie,
+#  rpi-essential-base,
+#  rpi-misc-utils,
+#  rpi-misc-skel,
+#  network-manager,
+#  openssh-server,
+#  systemd-min,
+#  systemd-timesyncd
+#
+# X-Env-VarPrefix: mockbench
+#
+# X-Env-Var-deb:
+# X-Env-Var-deb-Desc: Path to the mockbench package
+# X-Env-Var-deb-Required: y
+# X-Env-Var-deb-Valid: file
+# X-Env-Var-deb-Set: n
+# METAEND
+---
+mmdebstrap:
+  packages:
+    # Raspberry Pi OS defaults: first-boot resize, SSH host keys, swap
+    - raspberrypi-sys-mods
+    - raspberrypi-net-mods
+    - rpi-swap
+    # Applies the settings Imager writes to the card
+    - rpi-cloud-init-mods
+    - userconf-pi
+    # Wi-Fi
+    - wpasupplicant
+    - wireless-regdb
+    - rfkill
+    # Lets the user look around
+    - less
+    - man-db
+    - bash-completion
+  customize-hooks:
+    # cloud-init's NoCloud source needs these files to exist
+    - mkdir -p "$1/boot/firmware"
+    - 'printf "dsmode: local\ninstance_id: mockbench-image\n" > "$1/boot/firmware/meta-data"'
+    - 'printf "#cloud-config\n" > "$1/boot/firmware/user-data"'
+    - ': > "$1/boot/firmware/network-config"'
+    - cp "$IGconf_mockbench_deb" "$1/tmp/mockbench.deb"
+    - chroot "$1" apt-get install -y /tmp/mockbench.deb
+    - rm "$1/tmp/mockbench.deb"
