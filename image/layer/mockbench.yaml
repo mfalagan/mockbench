@@ -28,6 +28,9 @@ mmdebstrap:
     - raspberrypi-sys-mods
     - raspberrypi-net-mods
     - rpi-swap
+    # The first steps of the start need its grep. Without it they switch off the
+    # watchdog that the firmware started.
+    - busybox
     - libpam-systemd
     # Applies the settings Imager writes to the card
     - rpi-cloud-init-mods
