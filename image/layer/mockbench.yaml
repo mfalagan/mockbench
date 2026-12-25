@@ -28,6 +28,9 @@ mmdebstrap:
     - raspberrypi-sys-mods
     - raspberrypi-net-mods
     - rpi-swap
+    # The first-boot resize runs before the system is mounted, and needs its grep
+    - busybox
+    - libpam-systemd
     # Applies the settings Imager writes to the card
     - rpi-cloud-init-mods
     - userconf-pi
@@ -35,6 +38,7 @@ mmdebstrap:
     - wpasupplicant
     - wireless-regdb
     - rfkill
+    - iw
     # Lets the user look around
     - less
     - man-db
