@@ -2,7 +2,7 @@
 
 mockbench turns a Raspberry Pi Zero 2 W into a development bench for bare-metal work on a Raspberry Pi 5. It powers the board, boots it over the network, records everything it says, and debugs it, all over SSH.
 
-> **Status:** designed, not built yet. The design is in the [issues](https://github.com/mfalagan/mockbench/issues), one for each milestone up to `v1.0.0`. The examples below show where it is going.
+> **Status:** being built. The [guide](docs/guide/README.md) covers what exists so far. The design is in the [issues](https://github.com/mfalagan/mockbench/issues), one for each milestone up to `v1.0.0`. The examples below show where it is going.
 
 ## What it will look like
 
