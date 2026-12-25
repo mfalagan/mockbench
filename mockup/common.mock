@@ -1,0 +1,40 @@
+let SYSTEM_OFF = 0x84000008
+let SYSTEM_RESET = 0x84000009
+let check takes ok:b {
+    if not ok { fail check failed }
+}
+let press takes time = 200ms {
+    hold
+    wait time
+    release
+}
+let on {
+    if rail is low {
+        press
+        wait rail is high within 5s
+    }
+}
+let off {
+    if rail is high {
+        within 3s {
+            call SYSTEM_OFF
+            wait rail is low
+        } else {
+            hold
+            attempt { wait rail is low within 15s } finally { release }
+        }
+    }
+}
+let reset {
+    within 5s {
+        call SYSTEM_RESET
+        wait loader has start
+    } else {
+        off, on
+    }
+}
+let boot takes kernel:i limit = 30s {
+    serve kernel
+    reset
+    return wait loader has kernel within limit
+}

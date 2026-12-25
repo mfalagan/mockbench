@@ -1,0 +1,85 @@
+#!/usr/bin/env python3
+"""The Zero's end.  zero11 TEXT: 'mock ...' or 'bench ...' exactly as it arrived over SSH."""
+import sys,os,pickle,subprocess,tempfile; d=os.path.dirname(os.path.realpath(__file__)); sys.path.insert(0,d)
+from language import *; from saved_names import LIB; import language
+S=os.environ.get("BENCH_STATE") or d+"/state"; st=pickle.load(open(S,"rb")) if os.path.exists(S) else {"lib":({},{}) if os.path.exists(d+"/bare") else (LIB().src,LIB().v),"past":[],"data":{}}
+lib=Lib(); lib.src,lib.v=map(dict,st["lib"]); shipped=LIB().src
+def world():
+    w=World(); w.data=dict(st["data"])
+    for i in w.data: w.store[i]=i
+    lib.__dict__["ids"]=set(w.data)
+    for (src,v),text,data in st["past"]:
+        l=Lib(); l.src,l.v=src,v; l.__dict__["ids"]=set(w.data); run(text,l,w,lambda:data)
+    return w
+def done(c,m,out=()):
+    pickle.dump(st,open(S,"wb"))
+    for x in out: print(x)
+    if m: print(m,file=sys.stderr)
+    sys.exit(c)
+def nano(text,name,check):
+    """like visudo: colours from the bench's own names, and a mistake brings the editor back"""
+    t=tempfile.mkdtemp(); f=f"{t}/{name}.mock"; open(f,"w").write(text)
+    w=lambda xs:"\\<("+"|".join(sorted(xs,key=len,reverse=True))+")\\>"
+    open(t+"/rc","w").write(f'''set tabsize 4
+set tabstospaces
+set autoindent
+set linenumbers
+set nohelp
+syntax mock "\\.mock$"
+linter {d}/lint
+comment "//"
+color brightblue "{w(GRAMMAR)}"
+color brightcyan "{w(set(ACTIONS)|set(STATES)|set(LINES))}"
+color brightgreen "{w(set(lib.src)|set(lib.v))}"
+color yellow "\\<[0-9][0-9a-fx.]*(ms|s|m|h)?\\>"
+color magenta "\\{{[A-Za-z_][A-Za-z0-9_.-]*\\}}" ""[^"]*""
+color brightblack "(^|[[:space:]])//.*"
+''')
+    while True:
+        subprocess.run(["nano","--rcfile",t+"/rc",f]); text=open(f).read()
+        if not text.strip(): return None
+        e=check(text)
+        if not e: return text
+        print(e)
+        if input("Edit again? [Y/n] ").strip().lower()=="n": return None
+def read(): return sys.stdin.buffer.read()
+def source(old,name,check):
+    if sys.stdin.isatty(): return nano(old,name,check)
+    return read().decode()
+line=sys.argv[1] if len(sys.argv)==2 else argv(sys.argv[1:]); tool,_,rest=line.strip().partition(" "); rest=rest.strip()
+try:
+    if tool=="mock":
+        def bad(t):
+            try: compile_(t,lib)
+            except Bad as e: return speak(str(e))
+        w=world(); given=bool(rest)
+        if not given:
+            rest=source("","script",bad)
+            if rest is None: done(0,"nothing to run")
+        got=[]; g=lambda:got[0] if got else (got.append(b"" if not given or sys.stdin.isatty() else read()) or got[0])
+        n=len(st["past"]); c,m,e=run(rest,lib,w,g)
+        if c!=2: st["past"].append(((lib.src,lib.v),rest,got[0] if got else None)); st["data"]=w.data
+        done(c,(m.replace("line 1: ","") if "\n" not in rest else m) and "mock: "+(m.replace("line 1: ","") if "\n" not in rest else m),e.out if e else [])
+    verb,_,arg=rest.partition(" "); arg=arg.strip()
+    if verb=="save":
+        w=world(); p=P(arg,lib); name,_=p.new()
+        def ok(t):
+            try: save(lib,arg,lambda:t,w)
+            except Bad as e: return speak(str(e))
+        r=read
+        if p.look() is None:
+            ok_=ok; t=source(lib.src.get(name,""),name,ok_)
+            if t is None: done(0,"nothing saved")
+            r=lambda:t
+        had=name in lib.src or name in lib.v; new,b,br=save(lib,arg,r,w); st["lib"]=(new.src,new.v); st["data"]=w.data
+        done(0,"\n".join(f"{f} no longer works: {speak(m)}" for f,m in br),[f"{name} {'updated' if had else 'saved'}"+("" if not b else f", takes at most {b[0]:.1f}s" if b[0]<1e9 else "; its longest time depends on how it is used")])
+    if verb=="get": arg in lib.src or arg in lib.v or done(2,f"bench: no {arg} here"); sys.stdout.write(lib.src[arg] if arg in lib.src else show(lib.v[arg][1])+"\n"); done(0,"")
+    if verb=="boots": w=world(); done(0,"",[f"{i:3}  {t:8.2f}s" for i,(t,_) in enumerate(w.boots,1)])
+    if verb=="list": done(0,"",[f"{n:14} {'function' if n in lib.src else NAME[K2L[lib.v[n][0]]]}" for n in sorted([*lib.src,*lib.v])])
+    if verb=="delete":
+        arg in lib.src or arg in lib.v or done(2,f"bench: no {arg} here"); new=lib.copy(); new.src.pop(arg,None); new.v.pop(arg,None); br=broken(new,arg); st["lib"]=(new.src,new.v)
+        done(0,"\n".join(f"{f} no longer works: {speak(m)}" for f,m in br),[f"{arg} deleted"])
+    if verb=="check": b,fn,t,c=compile_(arg or read().decode(),lib); done(0,"",[f"takes at most {t:.1f}s"])
+    done(2,f"bench: unknown command {verb}")
+except Bad as e: m=speak(str(e)); done(2,"bench: "+(m.replace("line 1: ","") if "\n" not in line else m))
+except Fail as e: done(1,"bench: "+speak(str(e)))

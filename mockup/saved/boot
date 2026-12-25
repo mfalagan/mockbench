@@ -1,0 +1,4 @@
+takes kernel:i limit = 60s within 5m
+serve kernel
+reset
+return wait uart matches mockernel (?<state>\w+) unless uart has PANIC within limit

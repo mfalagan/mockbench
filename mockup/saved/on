@@ -1,0 +1,4 @@
+if rail is low {
+    press
+    wait rail is high within 5s
+}

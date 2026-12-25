@@ -1,0 +1,11 @@
+// slowest of several boots
+takes kernel:i rounds:n within 20
+let slowest:t = 0s
+repeat rounds {
+    let ready:m = boot kernel 5s
+    let done:m = wait uart since ready has "tests passed" within 5s
+    if done - ready > slowest {
+        slowest = done - ready
+    }
+}
+return slowest

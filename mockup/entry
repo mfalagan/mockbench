@@ -1,0 +1,8 @@
+#!/bin/sh
+# What the SSH server runs for every connection (ForceCommand). mock and bench get their text exactly as sent.
+here=$(dirname "$(readlink -f "$0")")
+case "$SSH_ORIGINAL_COMMAND" in
+  mock|mock\ *|bench|bench\ *) exec "$here/bench" "$SSH_ORIGINAL_COMMAND";;
+  "") exec "${SHELL:-/bin/sh}" -l;;
+  *) exec "${SHELL:-/bin/sh}" -c "$SSH_ORIGINAL_COMMAND";;
+esac

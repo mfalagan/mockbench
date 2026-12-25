@@ -1,0 +1,2 @@
+takes ok:b
+if not ok { fail check failed }

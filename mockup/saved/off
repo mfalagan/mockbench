@@ -1,0 +1,9 @@
+if rail is high {
+    within 3s {
+        call SYSTEM_OFF
+        wait rail is low
+    } else {
+        hold
+        attempt { wait rail is low within 15s } finally { release }
+    }
+}

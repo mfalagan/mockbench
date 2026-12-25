@@ -1,0 +1,6 @@
+within 5s {
+    call SYSTEM_RESET
+    wait loader has start
+} else {
+    off, on
+}
