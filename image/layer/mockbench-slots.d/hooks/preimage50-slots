@@ -1,0 +1,36 @@
+#!/bin/bash
+# Lays the system out for the two-slot card, and writes the genimage template.
+set -eu
+
+fs=$1
+out=$2
+id=${IGconf_image_disksig:?}
+id=${id#0x}
+
+# Everything here is system A. `bench update` turns -02 and -05 into system B's.
+cat > "$fs/etc/fstab" <<EOF
+PARTUUID=$id-05  /  ext4  rw,relatime,errors=remount-ro,commit=30  0  1
+PARTUUID=$id-02  /boot/firmware  vfat  rw,noatime,errors=remount-ro  0  2
+PARTUUID=$id-01  /boot/common  vfat  ro,noatime  0  2
+PARTUUID=$id-07  /var/lib/mockbench  ext4  rw,noatime,commit=30  0  2
+/var/lib/mockbench/home  /home  none  bind  0  0
+EOF
+mkdir -p "$LAYER_WORKDIR/for/linux-base/cmdline.d"
+echo "-root=* root=PARTUUID=$id-05" > "$LAYER_WORKDIR/for/linux-base/cmdline.d/50-root"
+
+# Read before a system is chosen, so shared by both and never updated. The Zero
+# 2 W needs bootcode.bin and a start.elf here. The start.elf can be empty: the
+# one that runs is the chosen system's.
+common=$fs/boot/common
+cp "$fs/usr/lib/raspi-firmware/bootcode.bin" "$common/"
+: > "$common/start.elf"
+printf '[all]\ntryboot_a_b=1\nboot_partition=2\n[tryboot]\nboot_partition=3\n' > "$common/autoboot.txt"
+
+# Home folders are shared.
+mkdir -p "$fs/var/lib/mockbench"
+mv "$fs/home" "$fs/var/lib/mockbench/home"
+mkdir "$fs/home"
+
+conf=$LAYER_DOTD/mke2fs.conf
+sed -e "s|<DISK_SIGNATURE>|$IGconf_image_disksig|" -e "s|<MKE2FS_CONF>|$conf|" \
+	"$LAYER_DOTD/genimage.cfg" > "$out/genimage.cfg"

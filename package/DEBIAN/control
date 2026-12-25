@@ -2,7 +2,7 @@ Package: mockbench
 Version: 0~git@BUILD@
 Architecture: all
 Maintainer: mfalagan <mfalagan@users.noreply.github.com>
-Depends: avahi-daemon, openssh-server
+Depends: avahi-daemon, cloud-init, e2fsprogs, fdisk, iproute2, iputils-ping, iw, openssh-server, python3, sudo, util-linux
 Section: devel
 Priority: optional
 Homepage: https://github.com/mfalagan/mockbench

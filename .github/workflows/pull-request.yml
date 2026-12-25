@@ -18,5 +18,5 @@ jobs:
         run: printf '%s' "$BODY" | tools/check-design-changes.sh
       - name: Scripts
         run: |
-          shellcheck -x -P SCRIPTDIR -S warning image/*.sh image/layer/*/hooks/* tests/*.sh tools/*.sh package/usr/bin/bench
+          shellcheck -x -P SCRIPTDIR -S warning image/*.sh image/layer/*/hooks/* tests/*.sh tools/*.sh package/usr/bin/bench package/DEBIAN/postinst
           tools/test-check-design-changes.sh

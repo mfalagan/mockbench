@@ -1,0 +1,4 @@
+
+# Restart if the system has not started within a minute. systemd takes over from
+# there.
+kernel_watchdog_timeout=60

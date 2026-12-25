@@ -1,0 +1,16 @@
+# Decides whether a system on trial is kept. It must run even if the rest of the
+# system does not come up, so it depends on nothing and survives emergency mode.
+[Unit]
+Description=Check that this system is healthy
+DefaultDependencies=no
+After=systemd-remount-fs.service
+Before=shutdown.target
+Conflicts=shutdown.target
+IgnoreOnIsolate=yes
+
+[Service]
+Type=exec
+ExecStart=/usr/lib/mockbench/systems check
+
+[Install]
+WantedBy=sysinit.target

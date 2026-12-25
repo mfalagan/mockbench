@@ -1,0 +1,652 @@
+#!/usr/bin/python3
+"""The two systems on the card: updating, rolling back, and deciding which to keep.
+
+The firmware reads autoboot.txt on the first partition. It names the default
+system, and the one to use for a trial, which is a restart with the "tryboot"
+flag. The flag works once, so any restart during a trial returns to the default.
+A trial that proves healthy makes itself the default.
+"""
+
+import fcntl
+import glob
+import hashlib
+import json
+import lzma
+import os
+import re
+import shutil
+import socket
+import struct
+import subprocess
+import sys
+import time
+import urllib.request
+
+RELEASES = "https://github.com/mfalagan/mockbench/releases"
+SHARED = "/var/lib/mockbench"
+STATE = SHARED + "/systems.json"
+AUTOBOOT = "/boot/common/autoboot.txt"
+WORK = "/run/mockbench"
+BUILD = "usr/lib/mockbench/build"
+
+# Partition numbers of each system: what the firmware starts, and the root.
+PARTITIONS = {"A": (2, 5), "B": (3, 6)}
+OTHER = {"A": "B", "B": "A"}
+
+TRIAL_TIME = 600
+SECTOR = 512
+CHUNK = 4 << 20
+
+# What goes with you from one system to the other, besides the user accounts and
+# what is on the shared partition.
+SETTINGS = [
+    "etc/ssh/ssh_host_*",
+    "etc/ssh/sshd_config.d/50-cloud-init.conf",
+    "etc/machine-id",
+    "etc/hostname",
+    "etc/hosts",
+    "etc/localtime",
+    "etc/timezone",
+    "etc/locale.conf",
+    "etc/default/locale",
+    "etc/default/keyboard",
+    "etc/vconsole.conf",
+    "etc/netplan",
+    "etc/NetworkManager/system-connections",
+    "etc/sudoers.d/90-cloud-init-users",
+    "etc/sudoers.d/010_pi-nopasswd",
+    "var/lib/cloud",
+    "var/lib/NetworkManager",
+    "var/lib/systemd/rfkill",
+    "var/lib/systemd/timesync",
+]
+
+
+class Problem(Exception):
+    """Something to tell the user, without a traceback."""
+
+
+def run(*command, **options):
+    return subprocess.run(command, check=True, text=True, stdout=subprocess.PIPE, **options).stdout
+
+
+# --- The card -----------------------------------------------------------------
+
+
+def root_device():
+    return os.path.realpath(run("findmnt", "-n", "-o", "SOURCE", "/").strip())
+
+
+def device(number):
+    """The path of a partition, given its number."""
+    return re.sub(r"\d+$", str(number), root_device())
+
+
+def disk():
+    return re.sub(r"p?\d+$", "", root_device())
+
+
+def place(number):
+    """Where a partition starts and how long it is, in sectors."""
+    base = "/sys/class/block/" + os.path.basename(device(number))
+    values = []
+    for name in ("start", "size"):
+        with open(f"{base}/{name}") as file:
+            values.append(int(file.read()))
+    return tuple(values)
+
+
+def running():
+    number = int(re.search(r"\d+$", root_device()).group())
+    for name, (_, root) in PARTITIONS.items():
+        if root == number:
+            return name
+    raise Problem("this card does not hold two systems")
+
+
+def default():
+    with open(AUTOBOOT) as file:
+        number = int(re.search(r"^boot_partition=(\d+)", file.read(), re.M).group(1))
+    return next(name for name, (boot, _) in PARTITIONS.items() if boot == number)
+
+
+def make_default(name):
+    """Swaps the two numbers in autoboot.txt.
+
+    The file keeps its length and fits in one sector, which is overwritten in
+    place, so that losing the power leaves either the old file or the new one.
+    """
+    text = "[all]\ntryboot_a_b=1\nboot_partition=%d\n[tryboot]\nboot_partition=%d\n" % (
+        PARTITIONS[name][0], PARTITIONS[OTHER[name]][0])
+    if os.path.getsize(AUTOBOOT) != len(text):
+        raise Problem("autoboot.txt is not the one mockbench wrote")
+    run("mount", "-o", "remount,rw", "/boot/common")
+    try:
+        with open(AUTOBOOT, "r+b", buffering=0) as file:
+            file.write(text.encode())
+            os.fsync(file.fileno())
+    finally:
+        subprocess.run(["mount", "-o", "remount,ro", "/boot/common"], check=False)
+
+
+# --- What is known about each system ------------------------------------------
+
+
+def load():
+    try:
+        with open(STATE) as file:
+            return json.load(file)
+    except (FileNotFoundError, ValueError):
+        return {"A": {}, "B": {}, "change": None}
+
+
+def save(state):
+    new = STATE + ".new"
+    with open(new, "w") as file:
+        json.dump(state, file, indent=1)
+        file.write("\n")
+        file.flush()
+        os.fsync(file.fileno())
+    os.chmod(new, 0o644)
+    os.replace(new, STATE)
+    folder = os.open(SHARED, os.O_RDONLY)
+    os.fsync(folder)
+    os.close(folder)
+
+
+def own_build():
+    with open("/" + BUILD) as file:
+        return file.read().strip()
+
+
+def status():
+    print("build", own_build())
+    here = running()
+    print("system", here)
+    state = load()
+    spare = state[OTHER[here]]
+    text = "empty"
+    if spare.get("unfinished"):
+        text = "unfinished update"
+    elif spare.get("build"):
+        text = "build " + spare["build"]
+        if not spare.get("healthy"):
+            text += ", not healthy"
+    print(f"spare {OTHER[here]}: {text}")
+    change = state["change"]
+    if change:
+        name = change["system"]
+        print("last change:", {
+            "trying": f"{name} is being tried",
+            "kept": f"{name} was kept",
+            "undone": f"{name} was not healthy, so {OTHER[name]} was kept",
+        }[change["result"]])
+
+
+# --- Starting -----------------------------------------------------------------
+
+
+def grow():
+    """Makes the shared partition, which is the last, fill the card."""
+    with open(f"/sys/class/block/{os.path.basename(disk())}/size") as file:
+        # An MBR partition cannot end beyond this many sectors.
+        end = min(int(file.read()), 0xFFFFFFFF)
+    start, size = place(7)
+    # Partitions end on a boundary of 1 MiB, so a little may be left over.
+    if end - (start + size) >= 4096:
+        for number in ("4", "7"):
+            run("sfdisk", "--no-reread", "--no-tell-kernel", "--force", "-N", number, disk(), input=", +\n",
+                stderr=subprocess.DEVNULL)
+        run("partx", "--update", "--nr", "4:7", disk())
+    # Does nothing if the filesystem already fills the partition.
+    run("resize2fs", device(7), stderr=subprocess.DEVNULL)
+
+
+COUNTRY = re.compile(r"cfg80211\.ieee80211_regdom=([A-Z0-9]{2})\b")
+
+
+def country(folder):
+    try:
+        with open(folder + "/cmdline.txt") as file:
+            found = COUNTRY.search(file.read())
+            return found and found.group(1)
+    except FileNotFoundError:
+        return None
+
+
+def set_country(folder, code):
+    path = folder + "/cmdline.txt"
+    with open(path) as file:
+        words = [word for word in file.read().split() if not COUNTRY.match(word)]
+    # First, because what follows "--" is not for the kernel.
+    write(path, " ".join(["cfg80211.ieee80211_regdom=" + code] + words) + "\n")
+
+
+def write(path, text):
+    new = path + ".new"
+    with open(new, "w") as file:
+        file.write(text)
+        file.flush()
+        os.fsync(file.fileno())
+    if os.path.exists(path):
+        shutil.copystat(path, new)
+    os.replace(new, path)
+
+
+def start():
+    try:
+        grow()
+    except (OSError, subprocess.CalledProcessError) as error:
+        print("the shared partition could not grow:", error, file=sys.stderr)
+    # Imager adds the Wi-Fi country to the cmdline.txt of the first partition,
+    # which the kernel never sees here.
+    code = country("/boot/common")
+    if code and not country("/boot/firmware"):
+        set_country("/boot/firmware", code)
+        subprocess.run(["modprobe", "cfg80211"], check=False)
+        subprocess.run(["iw", "reg", "set", code], check=False)
+
+
+# --- Health -------------------------------------------------------------------
+
+
+def unhealthy():
+    """Says what is wrong with this system, or None."""
+    routes = json.loads(run("ip", "-j", "route", "show", "default"))
+    if not routes or "gateway" not in routes[0]:
+        return "no network"
+    route = routes[0]
+    # Some routers do not answer pings, but asking makes them give their address.
+    subprocess.run(["ping", "-c", "1", "-W", "2", route["gateway"]], check=False,
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    near = json.loads(run("ip", "-j", "neigh", "show", "to", route["gateway"], "dev", route["dev"]) or "[]")
+    if not any("lladdr" in entry for entry in near):
+        return "the router does not answer"
+    addresses = json.loads(run("ip", "-j", "-4", "address", "show", "dev", route["dev"]))
+    address = addresses[0]["addr_info"][0]["local"]
+    with socket.create_connection((address, 22), timeout=5) as connection:
+        if not connection.recv(8).startswith(b"SSH-2.0"):
+            return "SSH does not answer"
+    # This also fails, silently, when there are none.
+    units = subprocess.run(["systemctl", "list-unit-files", "--no-legend", "--state=enabled", "mock-*.service"],
+                           check=False, capture_output=True, text=True)
+    if units.returncode and units.stderr:
+        return "systemd does not answer"
+    for line in units.stdout.splitlines():
+        unit = line.split()[0]
+        if subprocess.run(["systemctl", "is-active", "--quiet", unit], check=False).returncode:
+            return unit + " is not running"
+    if not os.path.ismount(SHARED):
+        return "the shared partition is missing"
+    return None
+
+
+def wait_healthy(limit):
+    """Waits until the system has been healthy twice in a row."""
+    good = 0
+    problem = None
+    while limit is None or time.monotonic() < limit:
+        last = problem
+        try:
+            problem = unhealthy()
+        except (OSError, LookupError, ValueError, subprocess.CalledProcessError) as error:
+            problem = str(error)
+        if problem and problem != last:
+            print("not healthy yet:", problem, flush=True)
+        good = 0 if problem else good + 1
+        if good == 2:
+            return None
+        time.sleep(5)
+    return problem or "it took too long"
+
+
+def check():
+    limit = time.monotonic() + TRIAL_TIME
+    here = running()
+    try:
+        run("systemctl", "start", "boot-common.mount")
+        trial = default() != here
+    except (OSError, AttributeError, StopIteration, subprocess.CalledProcessError):
+        # Restarting is safe: it returns to the default, whichever it is. But if
+        # this is the default, it would restart for ever.
+        with open("/proc/device-tree/chosen/bootloader/tryboot", "rb") as file:
+            trial = any(file.read())
+
+    if not trial:
+        run("systemctl", "start", "var-lib-mockbench.mount")
+        state = load()
+        change = state["change"]
+        if change and change["result"] == "trying":
+            # If this is the system on trial, the power went right after it
+            # became the default.
+            change["result"] = "kept" if change["system"] == here else "undone"
+            state[change["system"]]["healthy"] = change["system"] == here
+            save(state)
+        wait_healthy(None)
+        state = load()
+        if not state[here].get("healthy") or state[here].get("build") != own_build():
+            state[here] = {"build": own_build(), "healthy": True}
+            save(state)
+        return
+
+    problem = wait_healthy(limit)
+    if problem is None:
+        try:
+            state = load()
+            state[here] = {"build": own_build(), "healthy": True}
+            state["change"] = {"system": here, "result": "kept"}
+            make_default(here)
+            save(state)
+            print(f"system {here} is healthy and is now the default")
+            return
+        except (OSError, Problem, subprocess.CalledProcessError) as error:
+            problem = str(error)
+    print(f"system {here} is not healthy: {problem}. Returning to {OTHER[here]}.", flush=True)
+    subprocess.run(["systemctl", "--no-block", "reboot"], check=False)
+    time.sleep(120)
+    subprocess.run(["systemctl", "--force", "--force", "reboot"], check=False)
+
+
+# --- Changing -----------------------------------------------------------------
+
+
+def lock():
+    """Allows one change at a time, and none while a system is on trial."""
+    os.makedirs(WORK, exist_ok=True)
+    file = open(WORK + "/lock", "w")
+    try:
+        fcntl.flock(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise Problem("another update or rollback is in progress") from None
+    if default() != running():
+        raise Problem("this system is still being tried. Wait a few minutes and try again.")
+    return file
+
+
+class Mounted:
+    """The root and the boot partition of the spare system."""
+
+    def __init__(self, name):
+        self.boot, self.root = PARTITIONS[name]
+
+    def __enter__(self):
+        self.path = WORK + "/spare"
+        os.makedirs(self.path, exist_ok=True)
+        run("mount", "-t", "ext4", device(self.root), self.path)
+        try:
+            run("mount", "-t", "vfat", device(self.boot), self.path + "/boot/firmware")
+        except BaseException:
+            run("umount", self.path)
+            raise
+        return self.path
+
+    def __exit__(self, *_):
+        run("umount", "-R", self.path)
+
+
+def fields(path):
+    """The lines of an account file, split into fields."""
+    with open(path) as file:
+        return [line.split(":") for line in file.read().splitlines() if line]
+
+
+def is_person(number):
+    return 1000 <= int(number) < 60000
+
+
+def carry_accounts(target):
+    """Gives the spare system the users of this one.
+
+    The accounts of services stay as they are, because each system numbers its
+    own.
+    """
+    def read(name):
+        return fields("/etc/" + name), fields(target + "/etc/" + name)
+
+    ours, theirs = read("passwd")
+    users = {line[0] for line in ours if is_person(line[2])}
+    former = {line[0] for line in theirs if is_person(line[2])}
+    result = {"passwd": [l for l in theirs if l[0] not in former] + [l for l in ours if l[0] in users]}
+
+    ours, theirs = read("shadow")
+    # The password of root goes too, in case it was given one.
+    move = users | {"root"}
+    result["shadow"] = [l for l in theirs if l[0] not in former | move] + [l for l in ours if l[0] in move]
+
+    ours, theirs = read("group")
+    groups = {line[0] for line in ours if is_person(line[2])}
+    old = {line[0] for line in theirs if is_person(line[2])}
+    members = {line[0]: line[3].split(",") for line in ours}
+
+    def joined(line):
+        keep = [name for name in line[3].split(",") if name and name not in former]
+        add = [name for name in members.get(line[0], []) if name in users and name not in keep]
+        return line[:3] + [",".join(keep + add)]
+
+    result["group"] = [joined(l) for l in theirs if l[0] not in old] + [l for l in ours if l[0] in groups]
+
+    ours, theirs = read("gshadow")
+    result["gshadow"] = [joined(l) for l in theirs if l[0] not in old] + [l for l in ours if l[0] in groups]
+
+    for name in ("subuid", "subgid"):
+        ours, theirs = read(name)
+        result[name] = [l for l in theirs if l[0] not in former] + [l for l in ours if l[0] in users]
+
+    for name, lines in result.items():
+        path = target + "/etc/" + name
+        owner = os.stat(path)
+        write(path, "".join(":".join(line) + "\n" for line in lines))
+        os.chown(path, owner.st_uid, owner.st_gid)
+
+
+def carry(target):
+    """Copies the settings of this system to the spare one."""
+    for pattern in SETTINGS:
+        for path in glob.glob(f"{target}/{pattern}"):
+            if os.path.isdir(path) and not os.path.islink(path):
+                shutil.rmtree(path)
+            else:
+                os.unlink(path)
+        for path in glob.glob("/" + pattern):
+            os.makedirs(os.path.dirname(target + path), exist_ok=True)
+            run("cp", "-a", path, target + path)
+    carry_accounts(target)
+    code = country("/boot/firmware")
+    if code:
+        set_country(target + "/boot/firmware", code)
+
+
+def try_system(name):
+    """Restarts into a system as a trial."""
+    state = load()
+    state["change"] = {"system": name, "result": "trying"}
+    save(state)
+    os.sync()
+    print(f"Restarting into system {name}. See how it went with: bench status", flush=True)
+    # A moment later, so that whoever asked is told that it worked.
+    run("systemd-run", "--quiet", "--on-active=2", "--timer-property=AccuracySec=100ms",
+        "systemctl", "reboot", "--reboot-argument=0 tryboot")
+
+
+class Image:
+    """A published image, read once from start to end."""
+
+    def __init__(self, source):
+        self.file = lzma.open(source)
+        self.hash = hashlib.sha256()
+        self.position = 0
+
+    def read(self, size):
+        """Exactly this many bytes, or fewer at the end of the image."""
+        parts = []
+        while size:
+            try:
+                part = self.file.read(size)
+            except (EOFError, lzma.LZMAError, OSError) as error:
+                raise Problem(f"the image did not arrive whole ({error}). The running system is not affected.") from None
+            if not part:
+                break
+            parts.append(part)
+            size -= len(part)
+        data = b"".join(parts)
+        self.hash.update(data)
+        self.position += len(data)
+        return data
+
+
+def same_layout(first):
+    """Whether an image has its partitions where this card does."""
+    if len(first) < SECTOR or first[510:512] != b"\x55\xaa":
+        return False
+    for number in range(1, 5):
+        begin, size = struct.unpack_from("<II", first, 446 + 16 * (number - 1) + 8)
+        if begin != place(number)[0]:
+            return False
+        # The fourth holds the shared partition, which grows on the card.
+        if number != 4 and size != place(number)[1]:
+            return False
+    return True
+
+
+def write_partition(image, number):
+    """Copies the next bytes of the image to a partition, and reads them back."""
+    size = place(number)[1] * SECTOR
+    digest = hashlib.sha256()
+    descriptor = os.open(device(number), os.O_RDWR | os.O_EXCL)
+    try:
+        left = size
+        while left:
+            data = image.read(min(CHUNK, left))
+            if not data:
+                raise Problem("the image is too short")
+            digest.update(data)
+            view = memoryview(data)
+            while view:
+                view = view[os.write(descriptor, view):]
+            # Bit by bit, or the card falls far behind and the Zero stalls.
+            os.fdatasync(descriptor)
+            left -= len(data)
+            yield
+        os.posix_fadvise(descriptor, 0, 0, os.POSIX_FADV_DONTNEED)
+        os.lseek(descriptor, 0, os.SEEK_SET)
+        print("  checking what was written", flush=True)
+        written = hashlib.sha256()
+        left = size
+        while left:
+            data = os.read(descriptor, min(CHUNK, left))
+            if not data:
+                break
+            written.update(data)
+            left -= len(data)
+        if written.digest() != digest.digest():
+            raise Problem("the card did not keep what was written. It may be failing.")
+    finally:
+        os.close(descriptor)
+
+
+def install(source, name, expected):
+    """Puts the system in an image, which is always system A, in place of the spare one."""
+    write_system(source, name, expected)
+    build = settle_in(name)
+    state = load()
+    # It has not proved healthy yet.
+    state[name] = {"build": build}
+    save(state)
+
+
+def write_system(source, name, expected):
+    image = Image(source)
+    first = image.read(1 << 20)
+    if not same_layout(first):
+        raise Problem("that image cannot be installed on this card. Flash it with Imager instead.")
+
+    state = load()
+    state[name] = {"unfinished": True}
+    save(state)
+
+    total = sum(place(number)[1] * SECTOR for number in PARTITIONS["A"])
+    done = shown = 0
+    print(f"Writing to system {name}", flush=True)
+    for origin, target in zip(PARTITIONS["A"], PARTITIONS[name]):
+        if place(origin)[1] != place(target)[1]:
+            raise Problem("the two systems on this card differ in size")
+        begin = place(origin)[0] * SECTOR
+        while image.position < begin:
+            if not image.read(min(CHUNK, begin - image.position)):
+                raise Problem("the image is too short")
+        for _ in write_partition(image, target):
+            done += CHUNK
+            percent = min(100, done * 100 // total)
+            if percent >= shown + 10:
+                shown = percent // 10 * 10
+                print(f"  {shown}%", flush=True)
+    # The rest is not needed, but only the end shows that it is all correct.
+    while image.read(CHUNK):
+        pass
+    if expected and image.hash.hexdigest() != expected:
+        raise Problem("the image is not the published one")
+
+
+def settle_in(name):
+    """Makes a system just written work in its place, with the settings of this one."""
+    with Mounted(name) as path:
+        if name != "A":
+            for file in ("/etc/fstab", "/boot/firmware/cmdline.txt"):
+                with open(path + file) as opened:
+                    text = opened.read()
+                for old, new in zip(PARTITIONS["A"], PARTITIONS[name]):
+                    text = re.sub(rf"(PARTUUID=[0-9a-f]+)-{old:02}\b", rf"\1-{new:02}", text)
+                write(path + file, text)
+        with open(f"{path}/{BUILD}") as file:
+            build = file.read().strip()
+        carry(path)
+    return build
+
+
+def fetch(url):
+    try:
+        return urllib.request.urlopen(url, timeout=60)
+    except OSError as error:
+        raise Problem(f"cannot download {url}: {error}") from None
+
+
+def update(release=None):
+    held = lock()
+    name = OTHER[running()]
+    if release == "-":
+        install(sys.stdin.buffer, name, None)
+    else:
+        if release is not None and not re.fullmatch(r"v\d+\.\d+\.\d+", release):
+            raise Problem("a release looks like v0.2.0")
+        folder = f"download/{release}" if release else "latest/download"
+        with fetch(f"{RELEASES}/{folder}/mockbench.rpi-imager-manifest") as file:
+            entry = json.load(file)["os_list"][0]
+        print(entry["name"], flush=True)
+        if release is None and own_build()[:12] in entry["description"]:
+            print("This is the system that is running. Nothing to do.")
+            return
+        with fetch(entry["url"]) as file:
+            install(file, name, entry["extract_sha256"])
+    try_system(name)
+    held.close()
+
+
+def rollback():
+    held = lock()
+    name = OTHER[running()]
+    if not load()[name].get("healthy"):
+        raise Problem(f"system {name} is empty or was never healthy, so there is nothing to go back to")
+    with Mounted(name) as path:
+        carry(path)
+    try_system(name)
+    held.close()
+
+
+COMMANDS = {"status": status, "start": start, "check": check, "update": update, "rollback": rollback}
+
+if __name__ == "__main__":
+    try:
+        COMMANDS[sys.argv[1]](*sys.argv[2:])
+    except Problem as problem:
+        print(f"bench: {problem}", file=sys.stderr)
+        sys.exit(1)

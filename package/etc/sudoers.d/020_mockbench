@@ -1,0 +1,2 @@
+# Lets scripts update the bench over SSH, where nobody can type a password.
+%sudo ALL=(root) NOPASSWD: /usr/lib/mockbench/systems update, /usr/lib/mockbench/systems update *, /usr/lib/mockbench/systems rollback
