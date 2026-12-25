@@ -25,7 +25,7 @@ Then go through Imager's steps:
 | Step | What to choose |
 |---|---|
 | Device | Raspberry Pi Zero 2 W |
-| OS | mockbench |
+| OS | mockbench, followed by its version |
 | Storage | Your card. Check its size: everything on it will be erased. |
 | Hostname | The name of the Zero on your network. This guide uses `mockbench`. |
 | Localisation | The capital city of your country. Imager fills in the time zone and keyboard, and sets the Wi-Fi rules for your country. |

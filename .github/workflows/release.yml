@@ -46,7 +46,7 @@ jobs:
       - name: Build
         run: image/build.sh
       - name: Pack
-        run: tools/make-manifest.sh "https://github.com/$GH_REPO/releases/download/$TAG/mockbench.img.xz"
+        run: tools/make-manifest.sh "$TAG"
       - name: Publish the pre-release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -7,8 +7,8 @@ How this repository is run. The design itself is in the [issues](https://github.
 CI creates every tag and every release. Nobody pushes a tag by hand, and Claude Code cannot: its sessions are not allowed to push tags.
 
 - **A push to a pull request builds the image.** CI tags that commit with the next `v0.(n-1).z` and publishes the build as a pre-release. The line `Closes #n` in the description tells it the milestone.
-- **Merging publishes the milestone.** CI takes the build of the pull request's last commit, turns its pre-release into a release, and publishes the same files as `v0.n.0`, or `v1.0.0` for milestone 16. Nothing is rebuilt. If the last commit has no published build, this fails, so wait for the build, and test it, before merging.
-- **The image does not know its version.** It holds only its build ID, the commit it was built from, which is what lets a tested build become a release unchanged.
+- **Merging publishes the milestone.** CI takes the build of the pull request's last commit, turns its pre-release into a release, and publishes the same image as `v0.n.0`, or `v1.0.0` for milestone 16. Nothing is rebuilt: only the manifest changes, to name the new version. If the last commit has no published build, this fails, so wait for the build, and test it, before merging.
+- **The image does not know its version.** It holds only its build ID, the commit it was built from, which is what lets a tested build become a release unchanged. The version is in the manifest, so Imager shows it.
 
 The work is done by `.github/workflows/release.yml` and `tools/release.sh`.
 

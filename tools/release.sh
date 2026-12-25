@@ -39,9 +39,14 @@ milestone() {
 	fi
 	mkdir -p release
 	gh release download "$tested" --dir release
+	# The manifest names the version and its download. The image stays as tested.
+	jq --arg old "$tested" --arg new "$version" '
+		.os_list[0].name |= sub($old; $new; "g") | .os_list[0].url |= sub("/\($old)/"; "/\($new)/")
+	' release/mockbench.rpi-imager-manifest > manifest
+	mv manifest release/mockbench.rpi-imager-manifest
 	gh release edit "$tested" --prerelease=false --latest=false
 	gh release create "$version" --target "$SHA" --latest --title "$version" \
-		--notes "The same files as $tested. To install it, follow the [guide](https://github.com/$GH_REPO/blob/$version/docs/guide/README.md)." \
+		--notes "The same image as $tested. To install it, follow the [guide](https://github.com/$GH_REPO/blob/$version/docs/guide/README.md)." \
 		release/*
 }
 

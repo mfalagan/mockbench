@@ -1,19 +1,20 @@
 #!/bin/bash
 # Packs dist/mockbench.img and writes the manifest that lets Imager show its
-# settings screens for it. The argument is where the packed image will be
-# published.
-# The names here are shown in Imager.
+# settings screens for it. The argument is the tag it will be published under,
+# in the repository GH_REPO. Imager shows the names here. The version goes in the
+# manifest only, never in the image.
 set -euo pipefail
 
-[ $# -eq 1 ] || { echo "usage: $0 <image URL>" >&2; exit 2; }
-url=$1
+[ $# -eq 1 ] || { echo "usage: $0 <tag>" >&2; exit 2; }
+tag=$1
+url=https://github.com/$GH_REPO/releases/download/$tag/mockbench.img.xz
 cd "$(dirname "$0")/../dist"
 
 size=$(stat -c %s mockbench.img)
 hash=$(sha256sum mockbench.img | cut -d' ' -f1)
 xz -T0 -f mockbench.img
 
-jq -n --arg url "$url" --arg build "$(cat build)" --arg date "$(date -u +%F)" \
+jq -n --arg tag "$tag" --arg url "$url" --arg build "$(cat build)" --arg date "$(date -u +%F)" \
 	--argjson size "$size" --arg hash "$hash" \
 	--argjson packed "$(stat -c %s mockbench.img.xz)" \
 	--arg packed_hash "$(sha256sum mockbench.img.xz | cut -d' ' -f1)" '
@@ -31,7 +32,7 @@ jq -n --arg url "$url" --arg build "$(cat build)" --arg date "$(date -u +%F)" \
 		}]
 	},
 	os_list: [{
-		name: "mockbench",
+		name: "mockbench \($tag)",
 		description: "Build \($build[:12])",
 		icon: $icon,
 		url: $url,
