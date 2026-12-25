@@ -43,8 +43,4 @@ dpkg-deb --root-owner-group --build "$work/package" "$work/mockbench.deb"
 
 mv "$(find "$work/build" -name mockbench.img -type f | head -n 1)" "$dist/mockbench.img"
 
-# The first four bytes of a Raspberry Pi OS image. If they are zero, the resize
-# on first boot gives the disk a new ID, and the system cannot find its root.
-printf '\xfa\xf4\xeb\xfd' | dd of="$dist/mockbench.img" conv=notrunc status=none
-
 echo "$build" > "$dist/build"

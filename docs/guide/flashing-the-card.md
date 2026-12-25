@@ -66,7 +66,11 @@ Answer `yes` when SSH asks about the new host. mockbench answers with the build 
 
 ```
 build 0123456789abcdef0123456789abcdef01234567
+system A
+spare B: empty
 ```
+
+Next: [Updating and rolling back](updating.md)
 
 ## If it does not answer
 

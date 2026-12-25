@@ -1,1 +1,3 @@
 /etc/ssh/sshd_config.d/00-mockbench.conf
+/etc/cloud/cloud.cfg.d/99_zz_mockbench.cfg
+/etc/sudoers.d/020_mockbench

@@ -18,12 +18,10 @@ locale:
   timezone: Etc/UTC
 
 image:
-  layer: image-rpios
+  layer: mockbench-slots
   name: mockbench
-  boot_part_size: 512M
-  root_part_size: 130%
-  # What Raspberry Pi OS's own first-boot resize expects.
-  devid_scheme: partuuid
+  # A description for Raspberry Pi's factory tools, which cannot hold this layout.
+  idp_enable: n
 
 layer:
   base: mockbench

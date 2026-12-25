@@ -1,0 +1,4 @@
+#!/bin/sh
+set -e
+chmod 0440 /etc/sudoers.d/020_mockbench
+systemctl enable mockbench-start.service mockbench-check.service

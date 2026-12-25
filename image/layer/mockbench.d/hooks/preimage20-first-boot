@@ -2,8 +2,8 @@
 # Leaves the system as Raspberry Pi OS ships it: ready for its first boot.
 set -eu
 
-# systemd runs its first-boot units, which create the SSH host keys and grow the
-# root partition, only if the machine ID says so. An empty file does not.
+# systemd runs its first-boot units, which create the SSH host keys, only if the
+# machine ID says so. An empty file does not.
 echo uninitialized > "$1/etc/machine-id"
 rm -f "$1/var/lib/dbus/machine-id"
 

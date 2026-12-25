@@ -1,15 +1,28 @@
 #!/bin/sh
 set -eu
 
+systems=/usr/lib/mockbench/systems
+
 usage() {
-	echo "usage: bench status"
+	cat <<-EOF
+	usage: bench status
+	       bench update [<release> | -]
+	       bench rollback
+	EOF
 }
 
 case "${1-}" in
 status)
 	[ $# -eq 1 ] || { usage >&2; exit 2; }
-	build=$(cat /usr/lib/mockbench/build)
-	echo "build $build"
+	exec "$systems" status
+	;;
+update)
+	[ $# -le 2 ] || { usage >&2; exit 2; }
+	exec sudo -n "$systems" "$@"
+	;;
+rollback)
+	[ $# -eq 1 ] || { usage >&2; exit 2; }
+	exec sudo -n "$systems" rollback
 	;;
 help | --help | -h)
 	usage

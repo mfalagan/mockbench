@@ -30,6 +30,7 @@ tests/run.sh
 - **One entry point, one file for each milestone.** `tests/run.sh` calls every `tests/NN-*.sh`. The milestone files are there only for tidiness. Later milestones add files and never remove any.
 - **One run does it all.** A test never asks to be run again. If something must happen twice, the test does it twice.
 - **Manual steps are prompts.** Until milestone 3 a test may stop and ask for a step that needs hands, such as flashing a card. All such steps are functions in `tests/lib.sh`. When the runner arrives it replaces them, and from then on no test may ask for anything.
+- **The computer needs four tools**: `ssh`, `curl`, `xz` and `mtools`. The last one breaks images on purpose, to check that a bad update is undone. The run downloads the build that is on the bench, so that build must be published.
 - **The bench is `ssh mockbench`.** Tests know no address, hostname, user or key. They come from the SSH configuration that the [guide](guide/flashing-the-card.md) sets up.
 - **The tests do not check which build they are testing.** They print its build ID. While testing is manual, whoever runs them makes sure that the card and the checkout come from the same commit.
 - **The output can be shared.** It holds no names, addresses or keys.
