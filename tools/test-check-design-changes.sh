@@ -1,7 +1,7 @@
 #!/bin/sh
 # Checks tools/check-design-changes.sh.
 set -u
-check=$(dirname "$0")/../tools/check-design-changes.sh
+check=$(dirname "$0")/check-design-changes.sh
 failed=0
 
 expect() {
